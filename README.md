@@ -51,22 +51,30 @@ When you drop in a job screenshot, a **Fixed parts** box appears. Set it up once
 - **From screenshot** (when your screenshot includes the browser tabs): on the preview, drag the red horizontal line to just under the address bar. Drag the red vertical line to the edge of Upwork's left sidebar, where the white page starts, not into the job text. Only the area to the right of and below the lines scrolls.
 - **Saved bar image** (when your screenshot is a full-page capture without tabs): choose a screenshot of your browser's tabs and address bar once, and crop it with **Bar height**. To make the tab title and URL match each job, click **Mark area** next to **Tab title** and drag a box over the active tab's title on the preview, then do the same for **URL**.
 
-### 4. Face bubble
+### 4. Chrome extension (recommended)
+
+Install the extension in `extension/` once (see [extension/README.md](extension/README.md)). Then, on any Upwork job, click its button or press **Alt+Shift+V**. It captures the whole job post and opens it in the app with the tab title and URL filled in. Use it together with a **Saved bar image** (step 3), because extensions can't capture Chrome's own tabs.
+
+### 5. Face bubble
 
 Under **Face bubble**, set the size, zoom, face position and corner.
 
 All settings are remembered in the browser.
 
-## For each proposal (about 2 minutes)
+## For each proposal (about 30 seconds with the extension)
+
+**Fast path:** on the Upwork job, press **Alt+Shift+V** → in the app, pick the intro and clips → **Render & download** → upload to Loom.
+
+Step by step:
 
 1. **Pick the intro** that fits the job.
-2. **Add the job post**:
+2. **Add the job post** (the extension does this for you):
    - **Screenshot:** drop it in, or paste with `Cmd/Ctrl + V`. It scrolls like a real person would: quick flicks, pauses to read, the occasional scroll back up, with a mouse cursor moving around. Click **Shuffle scroll** for a different take. A tall capture of the whole job page works best.
    - **Screen recording:** record your whole screen scrolling the post, then drop the video in. It fills the frame and plays as you recorded it, with your real cursor. **Stretch to match intro length** speeds it up or slows it down to fit.
 3. If you're using a saved bar image, paste the job's **Tab title** and **URL**.
 4. **Projects & reviews** (optional): click the clips you want. They play in the order you click, and your face bubble stays on top. Set **Start them at** to the moment in your intro where you say something like "let me show you some of my work". The easy way: scrub the preview there and click **Use current preview time**. This start time is remembered for each intro.
 5. Check it with **Play preview**, the scrubber, or the timeline strip under the preview.
-6. Click **Render & download**. Rendering runs in real time, so keep the tab visible.
+6. Click **Render & download**. It renders faster than real time (about 6× in testing: a 30-second video in about 5 seconds), so you can switch tabs while it works.
 7. Upload the MP4 to Loom and paste the link into your proposal.
 
 ## How the video is laid out
@@ -83,7 +91,8 @@ All settings are remembered in the browser.
 
 ## Notes
 
-- Output: 1920×1080, 30 fps, H.264 MP4. The file is named after the job file.
+- Output: 1920×1080, 30 fps, H.264 MP4. The file is named after the job title or file.
+- Rendering uses WebCodecs to decode, draw and encode frame by frame. If the browser can't do that, it falls back to recording in real time, and then you need to keep the tab visible.
 - Screens that aren't 16:9 (for example 16:10 Macs) are scaled to fit, with thin black bars.
 - Clips are shown full frame, scaled to fit.
 - If Loom ever rejects a file, convert it with:
@@ -97,5 +106,9 @@ All settings are remembered in the browser.
 | `lib/compositor.ts` | Draws one frame: job post with fixed bar and sidebar, clips, face bubble, tab text replacement |
 | `lib/motion.ts` | The natural scroll and cursor path (seeded, so the preview matches the render) |
 | `lib/scene.ts` | The timeline (job post → clips → job post) and keeping every video in sync |
-| `lib/render.ts` | Plays everything once in real time and records the canvas and the intro's audio |
-| `lib/media.ts`, `app/api/` | Lists `faces/` and `showcase/` and streams the files, with seeking support |
+| `lib/fastRender.ts` | Fast render: decodes each video frame by frame, draws, and encodes to MP4 (WebCodecs via Mediabunny) |
+| `lib/render.ts` | Fallback: plays everything once in real time and records the canvas and the intro's audio |
+| `extension/` | Chrome extension: captures the job page and sends it to the app's inbox |
+| `lib/media.ts`, `app/api/` | Lists `faces/` and `showcase/` and streams the files, with seeking support. `app/api/inbox` receives captures from the extension |
+
+See [ROADMAP.md](ROADMAP.md) for what's next.

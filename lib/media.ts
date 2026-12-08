@@ -26,6 +26,9 @@ export const SHOWCASE_DIR = process.env.SHOWCASE_DIR
   ? path.resolve(process.env.SHOWCASE_DIR)
   : path.join(process.cwd(), "showcase");
 
+/** Job-page captures sent by the Chrome extension. */
+export const INBOX_DIR = path.join(process.cwd(), ".inbox");
+
 /** "02-ai-agents.mp4" -> "ai agents" */
 export function labelFor(file: string): string {
   return path

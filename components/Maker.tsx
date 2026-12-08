@@ -11,7 +11,8 @@ import {
   W,
   fixedGuides,
 } from "@/lib/compositor";
-import { pickMime, RenderClip, renderVideo } from "@/lib/render";
+import { RenderClip, renderVideo } from "@/lib/render";
+import { canFastRender, FastClip, fastRender } from "@/lib/fastRender";
 import { ClipMedia, clipLength, layout, pauseScene, Scene, syncScene } from "@/lib/scene";
 
 type Face = { file: string; label: string };
@@ -44,6 +45,9 @@ export default function Maker() {
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [hiddenWarning, setHiddenWarning] = useState(false);
+  const [renderKind, setRenderKind] = useState<"fast" | "realtime">("fast");
+  const [lastRender, setLastRender] = useState<string | null>(null);
+  const jobFileRef = useRef<File | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const faceRef = useRef<HTMLVideoElement | null>(null);
@@ -166,7 +170,7 @@ export default function Maker() {
     }
     // Pause clips that were deselected.
     cache.forEach((c, file) => {
-      if (!selected.includes(file) && c.kind === "video") c.el.pause();
+      if (!selected.includes(file) && c.el instanceof HTMLVideoElement) c.el.pause();
     });
     clipsRef.current = selected.map((f) => cache.get(f)).filter(Boolean) as ClipMedia[];
   }, [selected, showItems]);
@@ -263,6 +267,7 @@ export default function Maker() {
     if (!kind) return setError("That file isn't an image or a video.");
     setError(null);
     const url = URL.createObjectURL(file);
+    jobFileRef.current = file;
     try {
       if (kind === "image") {
         const img = new Image();
@@ -290,6 +295,43 @@ export default function Maker() {
       setError("Couldn't read that file.");
     }
   }, []);
+
+  // ---- Capture sent by the Chrome extension: /?inbox=<id>
+  const [captureNote, setCaptureNote] = useState<string | null>(null);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("inbox");
+    if (!id) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    (async () => {
+      const meta: { title?: string; url?: string; jobTitle?: string } = await fetch(
+        `/api/inbox/${encodeURIComponent(id)}`,
+      ).then((r) => {
+        if (!r.ok) throw new Error("Capture not found");
+        return r.json();
+      });
+      const blob = await fetch(`/api/inbox/${encodeURIComponent(id)}?part=image`).then((r) => r.blob());
+      const name =
+        (meta.jobTitle || "job")
+          .replace(/[^\w\s-]/g, "")
+          .trim()
+          .replace(/\s+/g, "-")
+          .slice(0, 80) || "job";
+      await loadJob(new File([blob], `${name}.${blob.type === "image/png" ? "png" : "jpg"}`, { type: blob.type }));
+      // The capture is the page only, so the tabs come from the saved bar image,
+      // with this job's tab title and URL written in.
+      setSettings((cur) => ({
+        ...cur,
+        useBarImage: true,
+        tabTitle: meta.title ?? cur.tabTitle,
+        tabUrl: (meta.url ?? cur.tabUrl).replace(/^https?:\/\/(www\.)?/, ""),
+      }));
+      setCaptureNote(
+        localStorage.getItem(BAR_KEY)
+          ? `Captured “${meta.jobTitle || meta.title || "job"}” from Chrome.`
+          : "Captured from Chrome. One-time setup: add a Saved bar image (your tabs + address bar) under Fixed parts.",
+      );
+    })().catch((e) => setError(`Couldn't load the capture: ${(e as Error).message}`));
+  }, [loadJob]);
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -418,8 +460,10 @@ export default function Maker() {
     setMode("render");
 
     const jm = jobMediaRef.current;
-    try {
-      const { blob, ext } = await renderVideo({
+    const started = performance.now();
+    const realtime = () => {
+      setRenderKind("realtime");
+      return renderVideo({
         canvas,
         faceUrl: faceUrl(faceFile),
         job:
@@ -443,6 +487,49 @@ export default function Maker() {
         showcaseAt,
         imageSeconds: settings.imageSeconds,
       });
+    };
+    const fast = () => {
+      setRenderKind("fast");
+      return fastRender({
+        canvas,
+        faceUrl: faceUrl(faceFile),
+        job:
+          jm?.kind === "image"
+            ? { kind: "image", el: jm.el }
+            : jm?.kind === "video" && jobFileRef.current
+              ? { kind: "video", src: { blob: jobFileRef.current } }
+              : null,
+        clips: selected
+          .map((file): FastClip | null => {
+            const c = clipCacheRef.current.get(file);
+            if (!c) return null;
+            return c.kind === "image" ? c : { kind: "video", src: { url: showUrl(file) } };
+          })
+          .filter((c): c is FastClip => c !== null),
+        settings,
+        bar: barRef.current,
+        showcaseAt,
+        imageSeconds: settings.imageSeconds,
+        onProgress: setProgress,
+        signal: ac.signal,
+      });
+    };
+    try {
+      let result: { blob: Blob; ext: string };
+      if (canFastRender()) {
+        try {
+          result = await fast();
+        } catch (e) {
+          if ((e as Error).name === "AbortError") throw e;
+          console.warn("Fast render failed, falling back to real time:", e);
+          setProgress(0);
+          result = await realtime();
+        }
+      } else {
+        result = await realtime();
+      }
+      const { blob, ext } = result;
+      setLastRender(`Rendered in ${((performance.now() - started) / 1000).toFixed(1)}s`);
       const base = job ? job.name.replace(/\.[^.]+$/, "") : "proposal";
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -490,7 +577,6 @@ export default function Maker() {
   };
 
   const busy = mode === "render";
-  const mime = typeof window !== "undefined" && "MediaRecorder" in window ? pickMime() : "";
 
   return (
     <div className="app">
@@ -533,6 +619,7 @@ export default function Maker() {
 
         <section>
           <h2>2. Screen recording</h2>
+          {captureNote && <p className="hint" style={{ marginBottom: 10 }}>{captureNote}</p>}
           <label
             className={`drop ${dragging ? "over" : ""}`}
             onDragOver={(e) => {
@@ -816,10 +903,12 @@ export default function Maker() {
                 <div style={{ width: `${progress * 100}%` }} />
               </div>
               <p className="muted">
-                Rendering {Math.round(progress * 100)}%. It runs in real time, so keep this tab
-                visible.
+                Rendering {Math.round(progress * 100)}%.{" "}
+                {renderKind === "fast"
+                  ? "Fast mode: you can switch tabs while it works."
+                  : "Real-time mode: keep this tab visible."}
               </p>
-              {hiddenWarning && (
+              {hiddenWarning && renderKind === "realtime" && (
                 <p className="error">
                   The tab was hidden during rendering, so some frames may have frozen. Cancel and render again.
                 </p>
@@ -834,8 +923,9 @@ export default function Maker() {
                 Render & download
               </button>
               <p className="muted small">
-                1920×1080 · 30 fps · {mime.includes("mp4") ? "MP4 (H.264)" : "WebM. Use Chrome for MP4"}
+                1920×1080 · 30 fps · MP4
                 {duration ? ` · ${fmt(duration)}` : ""}
+                {lastRender ? ` · ${lastRender}` : ""}
               </p>
             </>
           )}

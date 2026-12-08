@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Proposal Video Maker – Capture job",
+  "version": "1.0.0",
+  "description": "One click on an Upwork job page: captures the whole job post and opens it in your local Proposal Video Maker.",
+  "action": { "default_title": "Make proposal video for this job (Alt+Shift+V)" },
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["http://localhost:3000/*"],
+  "background": { "service_worker": "background.js" },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": { "default": "Alt+Shift+V", "mac": "Alt+Shift+V" },
+      "description": "Capture this job and open it in Proposal Video Maker"
+    }
+  }
+}

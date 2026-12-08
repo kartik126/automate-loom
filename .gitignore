@@ -8,3 +8,4 @@ faces/*
 showcase/*
 !showcase/.gitkeep
 .DS_Store
+.inbox

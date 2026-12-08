@@ -55,9 +55,19 @@ export const DEFAULT_SETTINGS: Settings = {
   imageSeconds: 4,
 };
 
+/** Anything a video frame can come from: a playing <video> or a decoded frame on a canvas. */
+export type VideoLike = HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas;
+
+/** Width/height of a frame source, or [0, 0] if it has no frame yet. */
+export function frameSize(el: VideoLike | HTMLImageElement): [number, number] {
+  if (el instanceof HTMLVideoElement) return el.readyState >= 2 ? [el.videoWidth, el.videoHeight] : [0, 0];
+  if (el instanceof HTMLImageElement) return [el.naturalWidth, el.naturalHeight];
+  return [el.width, el.height];
+}
+
 export type JobMedia =
   | { kind: "image"; el: HTMLImageElement }
-  | { kind: "video"; el: HTMLVideoElement }
+  | { kind: "video"; el: VideoLike; duration?: number }
   | null;
 
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
@@ -73,7 +83,7 @@ const FADE = 0.3; // seconds, fade-in when the screen switches
 export function drawFrame(
   ctx: CanvasRenderingContext2D,
   s: Settings,
-  face: HTMLVideoElement | null,
+  face: VideoLike | null,
   scene: Scene,
   t: number,
   bar: HTMLImageElement | null = null,
@@ -95,7 +105,7 @@ export function drawFrame(
     ctx.fillStyle = `rgba(0,0,0,${1 - since / FADE})`;
     ctx.fillRect(0, 0, W, H);
   }
-  if (face && face.readyState >= 2) drawBubble(ctx, s, face);
+  if (face && frameSize(face)[0] > 0) drawBubble(ctx, s, face);
   ctx.restore();
 }
 
@@ -103,9 +113,8 @@ function drawClip(ctx: CanvasRenderingContext2D, clip: ClipMedia) {
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, W, H);
   const el = clip.el;
-  const w = clip.kind === "video" ? clip.el.videoWidth : clip.el.naturalWidth;
-  const h = clip.kind === "video" ? clip.el.videoHeight : clip.el.naturalHeight;
-  if (!w || !h || (clip.kind === "video" && clip.el.readyState < 2)) return;
+  const [w, h] = frameSize(el);
+  if (!w || !h) return;
   const k = Math.min(W / w, H / h);
   ctx.drawImage(el, (W - w * k) / 2, (H - h * k) / 2, w * k, h * k);
 }
@@ -185,14 +194,15 @@ function drawJob(
   }
 
   const v = job.el;
-  if (v.readyState < 2 || !v.videoWidth) return;
-  const scale = Math.min(c.w / v.videoWidth, c.h / v.videoHeight);
-  const dw = v.videoWidth * scale;
-  const dh = v.videoHeight * scale;
+  const [vw, vh] = frameSize(v);
+  if (!vw || !vh) return;
+  const scale = Math.min(c.w / vw, c.h / vh);
+  const dw = vw * scale;
+  const dh = vh * scale;
   ctx.drawImage(v, c.x + (c.w - dw) / 2, c.y + (c.h - dh) / 2, dw, dh);
 }
 
-function drawBubble(ctx: CanvasRenderingContext2D, s: Settings, face: HTMLVideoElement) {
+function drawBubble(ctx: CanvasRenderingContext2D, s: Settings, face: VideoLike) {
   const D = s.bubbleSize;
   const r = D / 2;
   const m = 56;
@@ -213,9 +223,10 @@ function drawBubble(ctx: CanvasRenderingContext2D, s: Settings, face: HTMLVideoE
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.clip();
-  const sc = Math.max(D / face.videoWidth, D / face.videoHeight) * s.zoom;
-  const dw = face.videoWidth * sc;
-  const dh = face.videoHeight * sc;
+  const [fw, fh] = frameSize(face);
+  const sc = Math.max(D / fw, D / fh) * s.zoom;
+  const dw = fw * sc;
+  const dh = fh * sc;
   const dx = cx - dw / 2 + s.faceX * ((dw - D) / 2);
   const dy = cy - dh / 2 + s.faceY * ((dh - D) / 2);
   ctx.drawImage(face, dx, dy, dw, dh);

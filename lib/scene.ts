@@ -1,8 +1,8 @@
-import { JobMedia, playbackRateFor } from "./compositor";
+import { JobMedia, playbackRateFor, VideoLike } from "./compositor";
 
 /** A project demo, client review, etc. shown full screen while the face keeps talking. */
 export type ClipMedia =
-  | { kind: "video"; el: HTMLVideoElement }
+  | { kind: "video"; el: VideoLike; duration?: number } // duration: when el isn't a <video>
   | { kind: "image"; el: HTMLImageElement };
 
 export interface Scene {
@@ -27,7 +27,12 @@ export interface Layout {
 
 export function clipLength(c: ClipMedia, imageSeconds: number) {
   if (c.kind === "image") return imageSeconds;
-  return Number.isFinite(c.el.duration) ? c.el.duration : 0;
+  return mediaDuration(c);
+}
+
+export function mediaDuration(m: { el: unknown; duration?: number }): number {
+  if (m.duration !== undefined) return m.duration;
+  return m.el instanceof HTMLVideoElement && Number.isFinite(m.el.duration) ? m.el.duration : 0;
 }
 
 /** Job post first, then the clips back to back, then the job post again if time is left. */
@@ -66,7 +71,7 @@ function syncVideo(v: HTMLVideoElement, local: number, play: boolean) {
 /** Keeps every video in the scene at the right point for time `t`. Call every frame. */
 export function syncScene(sc: Scene, t: number, playing: boolean) {
   const { jobEnd, segs } = layout(sc);
-  if (sc.job?.kind === "video") {
+  if (sc.job?.kind === "video" && sc.job.el instanceof HTMLVideoElement) {
     const v = sc.job.el;
     const rate = playbackRateFor(v.duration, jobEnd, sc.stretch);
     if (v.playbackRate !== rate) v.playbackRate = rate;
@@ -74,7 +79,7 @@ export function syncScene(sc: Scene, t: number, playing: boolean) {
   }
   const active = new Set<HTMLVideoElement>();
   for (const g of segs) {
-    if (g.clip.kind !== "video") continue;
+    if (g.clip.kind !== "video" || !(g.clip.el instanceof HTMLVideoElement)) continue;
     const on = t >= g.start && t < g.end;
     if (on) active.add(g.clip.el);
     // The same file can appear only once, but guard anyway.
@@ -84,6 +89,6 @@ export function syncScene(sc: Scene, t: number, playing: boolean) {
 }
 
 export function pauseScene(sc: Scene) {
-  if (sc.job?.kind === "video") sc.job.el.pause();
-  for (const c of sc.clips) if (c.kind === "video") c.el.pause();
+  if (sc.job?.kind === "video" && sc.job.el instanceof HTMLVideoElement) sc.job.el.pause();
+  for (const c of sc.clips) if (c.kind === "video" && c.el instanceof HTMLVideoElement) c.el.pause();
 }
