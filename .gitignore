@@ -1,0 +1,10 @@
+node_modules
+.next
+next-env.d.ts
+*.tsbuildinfo
+# your face recordings stay local
+faces/*
+!faces/.gitkeep
+showcase/*
+!showcase/.gitkeep
+.DS_Store
